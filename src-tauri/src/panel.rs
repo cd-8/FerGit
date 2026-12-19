@@ -8,6 +8,8 @@
 //! |---|---|---|
 //! | host to FerGit | `bounds <x> <y> <width> <height>` | Where the panel goes, in pixels of the host's window |
 //! | host to FerGit | `focus` | Take the keyboard |
+//! | host to FerGit | `hide` | Be out of sight, as the host shows something else there |
+//! | host to FerGit | `show` | Be seen again |
 //! | FerGit to host | `ready` | The repository is on screen (or why it can't be) |
 //! | FerGit to host | `key <chord>` | A key press that is the host's, e.g. `ctrl+shift+g` |
 //!
@@ -18,6 +20,7 @@
 use std::ffi::OsString;
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
 #[cfg(windows)]
 use std::time::Duration;
 
@@ -47,14 +50,49 @@ impl PanelArgs {
     }
 }
 
-/// Whether FerGit runs as a panel, and so has a host to write to.
-pub struct Panel(pub bool);
+/// The panel that FerGit runs as, if it does: only then it has a host to write to.
+pub struct Panel {
+    is_panel: bool,
+    sight: Mutex<Sight>,
+}
+
+/// What decides whether the panel is to be seen: it is once the page has something to show, unless
+/// the host has it out of sight, which can come first.
+#[derive(Clone, Copy, Debug, Default)]
+struct Sight {
+    ready: bool,
+    hidden: bool,
+}
+
+impl Sight {
+    fn is_visible(self) -> bool {
+        self.ready && !self.hidden
+    }
+}
 
 impl Panel {
+    pub fn new(is_panel: bool) -> Panel {
+        Panel { is_panel, sight: Mutex::default() }
+    }
+
+    /// Does `change`, and shows or hides the window if that follows from it.
+    fn look(&self, app: &AppHandle, change: impl FnOnce(&mut Sight)) {
+        // Held until the window is told, so that two threads tell it in the order they came in.
+        let mut sight = self.sight.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = sight.is_visible();
+        change(&mut sight);
+        if sight.is_visible() != before
+            && let Some(window) = app.get_webview_window("main")
+        {
+            // These fail only while the app shuts down.
+            let _ = if before { window.hide() } else { window.show() };
+        }
+    }
+
     /// Writes a line to the host, if there is one. A host that is gone also ended our input, which
     /// is what ends FerGit, so a failed write needs no handling here.
     fn tell(&self, line: &str) {
-        if self.0 {
+        if self.is_panel {
             let mut out = std::io::stdout().lock();
             let _ = writeln!(out, "{line}").and_then(|()| out.flush());
         }
@@ -65,11 +103,8 @@ impl Panel {
 #[tauri::command]
 #[specta::specta]
 pub fn panel_ready(app: AppHandle, panel: State<'_, Panel>) {
-    if panel.0
-        && let Some(window) = app.get_webview_window("main")
-    {
-        // Fails only while the app shuts down.
-        let _ = window.show();
+    if panel.is_panel {
+        panel.look(&app, |sight| sight.ready = true);
         panel.tell("ready");
     }
 }
@@ -113,6 +148,8 @@ pub fn open(app: &tauri::App, args: &PanelArgs) -> tauri::Result<()> {
                     let _ = window.set_position(PhysicalPosition::new(x, y));
                     let _ = window.set_size(PhysicalSize::new(width, height));
                 }
+                Some(HostLine::Show) => app.state::<Panel>().look(&app, |sight| sight.hidden = false),
+                Some(HostLine::Hide) => app.state::<Panel>().look(&app, |sight| sight.hidden = true),
                 Some(HostLine::Focus) => {
                     let _ = window.as_ref().set_focus();
                 }
@@ -150,6 +187,9 @@ fn page(args: &PanelArgs) -> String {
 enum HostLine {
     Bounds { x: i32, y: i32, width: u32, height: u32 },
     Focus,
+    /// Be seen, or not: the host shows something else in the place of the panel.
+    Show,
+    Hide,
 }
 
 impl HostLine {
@@ -163,6 +203,8 @@ impl HostLine {
                 height: words.next()?.parse().ok()?,
             }),
             "focus" => Some(HostLine::Focus),
+            "show" => Some(HostLine::Show),
+            "hide" => Some(HostLine::Hide),
             _ => None,
         }
     }
@@ -190,9 +232,18 @@ mod tests {
         let bounds = HostLine::Bounds { x: -4, y: 30, width: 640, height: 900 };
         assert_eq!(HostLine::parse("bounds -4 30 640 900"), Some(bounds));
         assert_eq!(HostLine::parse("focus"), Some(HostLine::Focus));
+        assert_eq!(HostLine::parse("hide"), Some(HostLine::Hide));
         for unknown in ["", "bounds 1 2 3", "bounds 1 2 -3 4", "theme dark"] {
             assert_eq!(HostLine::parse(unknown), None, "{unknown}");
         }
+    }
+
+    #[test]
+    fn a_panel_is_seen_once_it_is_ready_unless_the_host_hides_it() {
+        let visible = |ready, hidden| Sight { ready, hidden }.is_visible();
+        assert!(visible(true, false));
+        assert!(!visible(false, false) && !visible(false, true) && !visible(true, true));
+        assert!(!Sight::default().is_visible());
     }
 
     #[test]

@@ -276,7 +276,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
-        .manage(panel::Panel(panel.is_some()))
+        .manage(panel::Panel::new(panel.is_some()))
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
