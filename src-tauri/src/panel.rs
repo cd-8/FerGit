@@ -18,13 +18,17 @@
 //! Unknown lines are ignored, so either side can be the newer one.
 
 use std::ffi::OsString;
-use std::io::{BufRead, Write};
+#[cfg(windows)]
+use std::io::BufRead;
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 #[cfg(windows)]
 use std::time::Duration;
 
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, State};
+#[cfg(windows)]
+use tauri::{PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
 
 /// What the command line asks of a panel.
 #[derive(Debug, PartialEq, Eq)]
@@ -172,6 +176,7 @@ pub fn open(_app: &tauri::App, _args: &PanelArgs) -> tauri::Result<()> {
 }
 
 /// The page with the repository in its query, where `ui/src/lib/panel.ts` finds it.
+#[cfg(any(windows, test))]
 fn page(args: &PanelArgs) -> String {
     let mut page = "index.html?panel=".to_owned();
     for byte in args.repository.to_string_lossy().bytes() {
@@ -183,6 +188,7 @@ fn page(args: &PanelArgs) -> String {
     page
 }
 
+#[cfg(any(windows, test))]
 #[derive(Debug, PartialEq, Eq)]
 enum HostLine {
     Bounds { x: i32, y: i32, width: u32, height: u32 },
@@ -192,6 +198,7 @@ enum HostLine {
     Hide,
 }
 
+#[cfg(any(windows, test))]
 impl HostLine {
     fn parse(line: &str) -> Option<HostLine> {
         let mut words = line.split_whitespace();
