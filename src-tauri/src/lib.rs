@@ -5,6 +5,7 @@
 //! knows about git or the graph belongs in fergit-core.
 
 mod operations;
+mod panel;
 mod review;
 
 use std::path::Path;
@@ -240,6 +241,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
             review::pull_requests,
             review::pull_request,
             review::review,
+            panel::panel_ready,
+            panel::panel_key,
         ])
         .events(collect_events![RepoChanged, operations::OpProgress, operations::CredentialPrompt])
         .error_handling(ErrorHandlingMode::Throw)
@@ -263,16 +266,27 @@ pub fn run() {
     #[cfg(debug_assertions)]
     export_bindings(&builder);
 
+    let panel = panel::PanelArgs::parse(std::env::args_os().skip(1));
+    let mut context = tauri::generate_context!();
+    if panel.is_some() {
+        // A panel opens its own, in the host's window.
+        context.config_mut().app.windows.clear();
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
+        .manage(panel::Panel(panel.is_some()))
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
             app.manage(operations::Operations::new(app.handle()));
+            if let Some(args) = &panel {
+                panel::open(app, args)?;
+            }
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running FerGit");
 }
 

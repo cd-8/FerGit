@@ -113,6 +113,13 @@ export const commands = {
 	 *  answered with that outcome instead of acting again. Read the pull request again afterwards.
 	 */
 	review: (session: SessionId, id: OpId, number: number, action: ReviewAction) => __TAURI_INVOKE<null>("review", { session, id, number, action }),
+	/**  Shows the panel: what it is to show is on the page. Does nothing outside a panel. */
+	panelReady: () => __TAURI_INVOKE<void>("panel_ready"),
+	/**
+	 *  Hands the host a key press made in the panel, written like `ctrl+shift+g`. Does nothing outside
+	 *  a panel.
+	 */
+	panelKey: (chord: string) => __TAURI_INVOKE<void>("panel_key", { chord }),
 };
 
 /** Events */
