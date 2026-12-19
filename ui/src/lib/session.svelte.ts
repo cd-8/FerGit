@@ -1,5 +1,6 @@
 import { commands, events } from "./bindings";
 import { repoClient } from "./client";
+import { panel } from "./panel";
 import { settings } from "./settings.svelte";
 import { Tabs } from "./tabs.svelte";
 
@@ -18,7 +19,11 @@ const FOCUS_REFRESH_DELAY_MS = 250;
  * which feeds the banner. Nothing catches errors along the way.
  */
 class Session {
-  readonly tabs = new Tabs({ open: (path) => commands.openRepo(path), client: repoClient }, settings);
+  readonly tabs = new Tabs(
+    { open: (path) => commands.openRepo(path), client: repoClient },
+    // A panel's one tab is the host's choice: FerGit's own window keeps the tabs it remembers.
+    panel ? { tabs: { paths: [], active: null } } : settings,
+  );
   /** Message of the last error, shown until dismissed. */
   error = $state<string | null>(null);
 

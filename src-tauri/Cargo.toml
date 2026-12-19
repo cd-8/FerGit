@@ -22,3 +22,7 @@ specta-typescript.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# The version Tauri has, for the handle of the window a panel is opened in.
+windows = { version = "0.61", features = ["Win32_Foundation"] }

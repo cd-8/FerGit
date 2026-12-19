@@ -3,11 +3,13 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import { tick } from "svelte";
   import { followCredentialPrompts, perform } from "./lib/actions";
+  import { commands } from "./lib/bindings";
   import Dialog from "./lib/Dialog.svelte";
   import { dialogs } from "./lib/dialogs.svelte";
   import KeyHelp from "./lib/KeyHelp.svelte";
   import { KeyInterpreter, PENDING_G_TIMEOUT_MS, type Command, type KeyContext } from "./lib/keys";
   import { arrange, dropZone, groupOf, topRight, zoneArea, type Group, type Sash } from "./lib/layout";
+  import { hostChord, panel } from "./lib/panel";
   import { session } from "./lib/session.svelte";
   import { TabDrag, type Drop } from "./lib/tabDrag.svelte";
   import TabPane from "./lib/TabPane.svelte";
@@ -96,6 +98,17 @@
       drag.cancel();
       event.preventDefault();
       return;
+    }
+    if (panel) {
+      const altGraph = event.getModifierState("AltGraph");
+      const { key, ctrlKey, shiftKey, altKey, metaKey } = event;
+      const editable = isEditable(event.target);
+      const chord = hostChord({ key, ctrlKey, shiftKey, altKey, metaKey, altGraph, editable });
+      if (chord) {
+        event.preventDefault();
+        void commands.panelKey(chord);
+        return;
+      }
     }
     const context = keyContext(event.target);
     const result = keys.press(
@@ -242,8 +255,10 @@
   $effect(() => session.followChanges());
   $effect(() => followCredentialPrompts());
 
-  // Reopen the tabs of the previous launch.
-  void tabs.restore().then(focusActive);
+  // Reopen the tabs of the previous launch; a panel has the repository its host named. The host shows
+  // it either way: if the repository can't be opened, the banner says why.
+  if (panel) void openRepository(panel.repository).finally(() => commands.panelReady());
+  else void tabs.restore().then(focusActive);
 
   // Dev-only startup hooks, for testing without the folder picker.
   if (import.meta.env.DEV && import.meta.env.VITE_FERGIT_OPEN) {
@@ -286,8 +301,8 @@
     </div>
   {/if}
 
-  <main class="main" bind:this={main}>
-    {#each arrangement.groups as { group, rect } (group.id)}
+  <main class="main" class:panel bind:this={main}>
+    {#each panel ? [] : arrangement.groups as { group, rect } (group.id)}
       <div
         class="strip"
         class:inner-left={rect.x > 0}
@@ -354,7 +369,7 @@
       ></div>
     {/each}
 
-    {#if !tabs.layout}
+    {#if !tabs.layout && !panel}
       <div class="strip" style:left="0" style:top="0" style:width="100%">
         <TabStrip
           tabs={[]}
@@ -479,6 +494,11 @@
     position: relative;
     flex: 1;
     min-height: 0;
+  }
+
+  /* A panel has one tab, and no strip for it. */
+  .main.panel {
+    --strip-height: 0px;
   }
 
   .strip {
