@@ -116,12 +116,12 @@ impl<Id: Copy + Eq> Layout<Id> {
         let mut edges = Vec::with_capacity(2 * top_width + parents.len());
 
         // Upper half. Converging lanes bend into the node and are freed; the rest pass through.
-        for j in 0..top_width {
-            let Some(lane) = self.lanes[j] else { continue };
+        for (j, slot) in self.lanes.iter_mut().enumerate().take(top_width) {
+            let Some(lane) = *slot else { continue };
             let from = lane_index(j);
             if lane.expects == id {
                 edges.push(Edge { half: Half::Upper, from, to: column_u16, color: lane.color });
-                self.lanes[j] = None;
+                *slot = None;
             } else {
                 edges.push(Edge { half: Half::Upper, from, to: from, color: lane.color });
             }
